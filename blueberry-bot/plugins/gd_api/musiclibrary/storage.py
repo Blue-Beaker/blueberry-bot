@@ -5,7 +5,7 @@ from pathlib import Path
 
 from nonebot import logger
 from .endpoints import get_musiclibrary_data_raw,get_musiclibrary_version
-from .models import MusicLibrary
+from .models import MusicLibrary,Song
 from .utils import safeConversion
 
 CACHE_BASE_PATH=Path("cache")
@@ -43,8 +43,11 @@ class MusicLibraryStorage:
     
     async def try_update(self):
         self.load()
-        logger.info("Checking update for Music Library...")
+        logger.info(f"Checking update for Music Library... (Current Ver. {self.library.version})")
+        
         latest_version = await self.check_latest_version()
+        
+        logger.info(f"Latest is {latest_version}")
         
         if latest_version>self.library.version:
             logger.info(f"Updating Music Library from {self.library.version} to {latest_version}...")
@@ -86,20 +89,20 @@ class MusicLibraryStorage:
             f.write(compressed)
         
     # Temporary mappings for search
-    artist_to_songs:dict[int,set[int]]={}
-    tag_to_songs:dict[int,set[int]]={}
+    artist_to_songs:dict[int,dict[int,Song]]={}
+    tag_to_songs:dict[int,dict[int,Song]]={}
     
     def update_cached_mappings(self):
-        def add_to_mapping(mapping:dict[int,set[int]],key:int,value:int):
+        def add_to_mapping(mapping:dict[int,dict[int,Song]],key:int,vid:int,value:Song):
             if key not in mapping:
-                mapping[key]=set()
-            mapping[key].add(value)
+                mapping[key]={}
+            mapping[key][vid]=value
         
         for song in self.library.songs.values():
             for a in song.all_artists:
-                add_to_mapping(self.artist_to_songs,a,song.id)
+                add_to_mapping(self.artist_to_songs,a,song.id,song)
             for t in song.tags:
-                add_to_mapping(self.tag_to_songs,t,song.id)
+                add_to_mapping(self.tag_to_songs,t,song.id,song)
     
         
 MUSIC_LIB_STORAGE = MusicLibraryStorage(CACHE_BASE_PATH/"music_library.json.gz")

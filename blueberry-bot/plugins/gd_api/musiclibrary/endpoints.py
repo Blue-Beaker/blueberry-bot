@@ -36,7 +36,6 @@ async def get_url(url:str,info:str):
 async def get_musiclibrary_version():
     req,err = await get_url(ENDPOINT_MUSICLIB_VER,"Fetching Music Library Version")
     if req:
-        logger.info(f"Music Library version is {req.text}")
         return req.text,None   
     else:
         return None,err
