@@ -1,6 +1,6 @@
 import json
 import os
-import base64,zlib
+import base64,zlib,gzip
 from pathlib import Path
 
 from nonebot import logger
@@ -36,15 +36,17 @@ class MusicLibraryStorage:
     
     def load(self):
         try:
-            with open(self.cache_path,"r") as f:
-                data=json.load(f)
+            with open(self.cache_path,"rb") as f:
+                jsons=gzip.decompress(f.read()).decode('utf-8','ignore')
+                data=json.loads(jsons)
                 self.library.load_dict(data)
         except Exception as e:
             logger.error(f"Error loading music library cache: {e}")
             
     def save(self):
-        with open(self.cache_path,"w") as f:
-            json.dump(self.library.to_dict(),f)
+        with open(self.cache_path,"wb") as f:
+            compressed=gzip.compress(json.dumps(self.library.to_dict()).encode())
+            f.write(compressed)
         
     def should_update(self, new_version:int):
         cache_path=self.cache_path
@@ -57,4 +59,4 @@ class MusicLibraryStorage:
         
         return new_version>self.library.version
         
-MUSIC_LIB_STORAGE = MusicLibraryStorage(CACHE_BASE_PATH/"music_library.json")
+MUSIC_LIB_STORAGE = MusicLibraryStorage(CACHE_BASE_PATH/"music_library.json.gz")
