@@ -23,18 +23,52 @@ def decode_musiclib(data:str):
 class MusicLibraryStorage:
     cache_path:str
     library:MusicLibrary
+    latest_version:int=-1
     
     def __init__(self,cache_path:str|Path) -> None:
         self.cache_path=str(cache_path)
         self.library=MusicLibrary()
+        
+    def get(self):
+        return self.library
     
-    async def update(self):
-        pass
+    async def check_latest_version(self):
+        version,err = await get_musiclibrary_version()
+        if err or not version:
+            logger.error(f"Error checking update for Music Library: {err}")
+            return -1
+        new_version = safeConversion(version,int,-1)
+        self.latest_version=new_version
+        return new_version
+    
+    async def try_update(self):
+        self.load()
+        logger.info("Checking update for Music Library...")
+        latest_version = await self.check_latest_version()
+        
+        if latest_version>self.library.version:
+            logger.info(f"Updating Music Library from {self.library.version} to {latest_version}...")
+            await self.do_update()
+            
+            logger.info(f""" Music Library Updated!
+                Version: {self.library.version}, Artists: {self.library.artists.__len__()}, Songs: {self.library.songs.__len__()}, Tags: {self.library.tags.__len__()}""")
+    
+    async def do_update(self):
+        data,err = await get_musiclibrary_data_raw()
+        if data:
+            decoded = decode_musiclib(data)
+            self.load_gd(decoded)
+            
+    @property
+    def should_update(self):
+        return self.latest_version>self.library.version
     
     def load_gd(self,raw_data:str):
         self.library.load_gd(raw_data)
     
     def load(self):
+        if not os.path.exists(self.cache_path):
+            return
         try:
             with open(self.cache_path,"rb") as f:
                 jsons=gzip.decompress(f.read()).decode('utf-8','ignore')
@@ -47,16 +81,5 @@ class MusicLibraryStorage:
         with open(self.cache_path,"wb") as f:
             compressed=gzip.compress(json.dumps(self.library.to_dict()).encode())
             f.write(compressed)
-        
-    def should_update(self, new_version:int):
-        cache_path=self.cache_path
-        if not os.path.exists(cache_path):
-            return True
-        
-        if os.path.isdir(cache_path):
-            logger.error(f"{cache_path} is a folder. Remove it to continue.")
-            return False
-        
-        return new_version>self.library.version
         
 MUSIC_LIB_STORAGE = MusicLibraryStorage(CACHE_BASE_PATH/"music_library.json.gz")

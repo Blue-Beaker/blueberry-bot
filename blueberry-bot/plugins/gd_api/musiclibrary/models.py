@@ -20,6 +20,10 @@ class Artist(GDListAdaptingModel):
     website:str=""
     youtubeChannel:str=""
     
+    @property
+    def id(self):
+        return self.artistID
+    
     @classmethod
     def gd_defs(cls) -> list[tuple[str,Callable]]:
         return [
@@ -35,7 +39,7 @@ class Song(GDListAdaptingModel):
     artistID:int=-1
     filesize:int=-1
     duration:int=-1
-    tags:str=""
+    tags:list[int]=[]
     musicPlatform:int=-1
     extraArtists:str=""
     externalLink:str=""
@@ -51,14 +55,26 @@ class Song(GDListAdaptingModel):
             ('artistID',int),
             ('filesize',int),
             ('duration',int),
-            ('tags',str),
+            ('tags',Song.split_tag_ids),
             ('musicPlatform',int),
-            ('extraArtists',str),
+            ('extraArtists',Song.split_artists),
             ('externalLink',str),
             ('newButton',bool),
             ('priorityOrder',int),
             ('songNumber',int)
         ]
+        
+    @staticmethod
+    def split_tag_ids(tags_str:str):
+        ids:list[int]=[]
+        for i in tags_str.strip('.').split('.'):
+            tag_id = safeConversion(i,int)
+            if tag_id is not None:
+                ids.append(tag_id)
+        return ids
+    @staticmethod
+    def split_artists(artists:str):
+        return [a for a in artists.split('.') if a]
     
 class Tag(GDListAdaptingModel):
     id:int=-1
@@ -73,14 +89,14 @@ class Tag(GDListAdaptingModel):
     
 class MusicLibrary(BaseAdaptingModel):
     version:int=-1
-    artists:list[Artist]
-    songs:list[Song]
-    tags:list[Tag]
+    artists:dict[int,Artist]
+    songs:dict[int,Song]
+    tags:dict[int,Tag]
     
     def __init__(self) -> None:
-        self.artists=[]
-        self.songs=[]
-        self.tags=[]
+        self.artists={}
+        self.songs={}
+        self.tags={}
         
     def load_gd(self,raw_data:str):
         spl=raw_data.split("|")
@@ -90,13 +106,13 @@ class MusicLibrary(BaseAdaptingModel):
         self.version=safeConversion(spl[0],int,-1)
         
         artists_raw = spl[1].split(';')
-        self.artists=[Artist().load_list(e.split(',')) for e in artists_raw if e]
+        self.artists={a.artistID:a for a in [Artist().load_list(e.split(',')) for e in artists_raw if e]}
             
         songs_raw = spl[2].split(';')
-        self.songs=[Song().load_list(e.split(',')) for e in songs_raw if e]
+        self.songs={a.id:a for a in [Song().load_list(e.split(',')) for e in songs_raw if e]}
             
         tags_raw = spl[3].split(';')
-        self.tags=[Tag().load_list(e.split(',')) for e in tags_raw if e]
+        self.tags={a.id:a for a in [Tag().load_list(e.split(',')) for e in tags_raw if e]}
         
         return self
     
@@ -104,20 +120,20 @@ class MusicLibrary(BaseAdaptingModel):
     def to_dict(self) -> dict[str,Any]:
         data:dict[str,Any]={}
         data['version']=self.version
-        data['artists']=[i.to_dict() for i in self.artists]
-        data['songs']=[i.to_dict() for i in self.songs]
-        data['tags']=[i.to_dict() for i in self.tags]
+        data['artists']=[i.to_dict() for i in self.artists.values()]
+        data['songs']=[i.to_dict() for i in self.songs.values()]
+        data['tags']=[i.to_dict() for i in self.tags.values()]
         return data
     
     @override
     def adapt_variable(self,key:str,value:Any):
-        adapt_dicts:dict[str,type[BaseAdaptingModel]]={
+        adapt_dicts:dict[str,type[Artist|Song|Tag]]={
             'artists':Artist,
             'songs':Song,
             'tags':Tag
         }
         if key in adapt_dicts.keys() and isinstance(value,list):
-            value2=[adapt_dicts[key]().from_dict(i) for i in value]
+            value2={a.id:a for a in [adapt_dicts[key]().from_dict(i) for i in value]}
             self.__dict__[key]=value2
             return
         if key == 'version':
