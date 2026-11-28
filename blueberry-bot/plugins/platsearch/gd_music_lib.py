@@ -51,6 +51,9 @@ async def _(bot:Bot,event:Event,args: Message = CommandArg()):
         parser.add_argument('--pagesize',help="Page Size",type=int,default=10)
         parser.add_argument('search', nargs='*', type=str, help='search string')
         
+        # parser.add_argument("--list-artists",action='store_true',help="List Artists")
+        parser.add_argument("--list-tags",action='store_true',help="List Tags")
+        
         parsed=parser.parse_args(text_args)
         search=" ".join(parsed.search)
         page=parsed.p or 1
@@ -59,10 +62,27 @@ async def _(bot:Bot,event:Event,args: Message = CommandArg()):
         artist_param=str(parsed.a)
         tags_param=[t.strip().lower() for t in str(parsed.t).split(",") if t]
         
+        # list_artists = bool(parsed.list_artists)
+        list_tags = bool(parsed.list_tags)
+        
     except Exception as e:
         await gdmusicsearch.finish(f"错误: {e}")
         
     reply = TextImageMessage.build(bot)
+    
+    # if list_artists and list_tags:
+    #     reply.addLine("Cannot list artists and tags at the same time.")
+    #     await reply.finish(gdmusicsearch)
+        
+    # if list_artists:
+    #     reply.addLine("All Artists: ")
+    #     reply.append(", ".join([a.name for a in MUSIC_LIB_STORAGE.library.artists.values()]))
+    #     await reply.finish(gdmusicsearch)
+        
+    if list_tags:
+        reply.addLine("所有标签: ")
+        reply.append(", ".join([t.name for t in MUSIC_LIB_STORAGE.library.tags.values()]))
+        await reply.finish(gdmusicsearch)
     
     music_id=safeConversion(search,int,None)
     song:Song|None=None
@@ -70,16 +90,20 @@ async def _(bot:Bot,event:Event,args: Message = CommandArg()):
     if music_id:
         song=MUSIC_LIB_STORAGE.library.songs.get(int(search))
         
-    if song:
-        reply.addLine(f"{song.name} by {song.get_artist_reference(MUSIC_LIB_STORAGE.library)}")
+    def format_song(song:Song):
+        reply.addLine(f"{song.name} by {song.get_artist_reference(MUSIC_LIB_STORAGE.library)} ({song.id})")
+        reply.addLine(f"Size: {song.filesize/(1024*1024):.2f}MiB, Duration: {song.duration}s")
         reply.addLine(f"Tags: {','.join([str(s) for s in song.get_tag_references(MUSIC_LIB_STORAGE.library)])}")
         
+        
+    if song:
+        format_song(song)
         await reply.finish(gdmusicsearch)
         
     source_pool:dict[int,Song] = MUSIC_LIB_STORAGE.library.songs
         
     if artist_param:
-        artists = [a for a in MUSIC_LIB_STORAGE.library.artists.values() if a.name.lower().__contains__(artist_param.lower().strip())]
+        artists = [a for a in MUSIC_LIB_STORAGE.library.artists.values() if a.name.lower().replace(" ","_").__contains__(artist_param.lower().strip())]
         
         by_artists:set[int] = set()
         for a in artists:
@@ -89,9 +113,12 @@ async def _(bot:Bot,event:Event,args: Message = CommandArg()):
             by_artists.update(section.keys())
             
         source_pool = {k:v for k,v in source_pool.items() if k in by_artists}
+        
+        cutted_artists=artists[0:min(5,artists.__len__())]
+        reply.addLine(f"按作曲家过滤: {', '.join([a.name for a in cutted_artists])}{'' if cutted_artists.__len__()==artists.__len__() else '...'}")
             
     if tags_param:
-        selected_tags = [a for a in MUSIC_LIB_STORAGE.library.tags.values() if a.name.lower().strip() in tags_param]
+        selected_tags = [a for a in MUSIC_LIB_STORAGE.library.tags.values() if a.name.lower().strip().replace(" ","_") in tags_param]
         
         by_tags:set[int] = set()
         first_tag = True
@@ -108,13 +135,17 @@ async def _(bot:Bot,event:Event,args: Message = CommandArg()):
                 continue
             
         source_pool = {k:v for k,v in source_pool.items() if k in by_tags}
+        reply.addLine(f"按标签过滤: {', '.join([t.name for t in selected_tags])}")
         
     matched = [s for s in source_pool.values() if s.name.lower().__contains__(search.lower().strip())]
     
     selected,maxpages,page = select_page(matched,len(matched),pagesize,page)
     
     if not selected:
-        reply.addLine("Not Found")
+        reply.addLine("没有找到结果.")
+        await reply.finish(gdmusicsearch)
+    elif len(selected)==1:
+        format_song(selected[0])
         await reply.finish(gdmusicsearch)
     else:
         reply.addLine(f"{len(matched)} Found ({page}/{maxpages})")
