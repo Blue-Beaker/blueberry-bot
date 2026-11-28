@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 from typing import Callable
 from nonebot import logger, on_command,get_driver
 from nonebot.adapters import Message
@@ -13,6 +14,8 @@ from nonebot.exception import FinishedException
 import httpx
 
 from .utils import select_page
+from .gdsearch.utils import add_page_buttons
+PATTERN_PAGE_ARG=re.compile(r"-p [0-9]+")
 
 require("nonebot_plugin_apscheduler")
 from nonebot_plugin_apscheduler import scheduler
@@ -45,8 +48,14 @@ gdmusicsearch = on_command("gdmusicsearch")
 @gdmusicsearch.handle()
 async def _(bot:Bot,event:Event,args: Message = CommandArg()):
     text_args=args.extract_plain_text().split()
+    if not args.extract_plain_text():
+        await gdmusicsearch.finish('\n'.join([
+            "用法: gdmusicsearch [参数] [曲名]",
+            " -h 参数查询所有参数.",
+            "加 -f 参数以模糊搜索(子串匹配).",
+            "-a 参数搜索作者, -t参数搜索标签."]))
     try:
-        parser=ArgParser("gdmusic")
+        parser=ArgParser("gdmusicsearch")
         parser.add_argument("-a",type=str,help="Artist",default='')
         parser.add_argument("-t",type=str,help="Tags",default='')
         parser.add_argument('-p',help='Page',type=int)
@@ -55,17 +64,22 @@ async def _(bot:Bot,event:Event,args: Message = CommandArg()):
         
         # parser.add_argument("--list-artists",action='store_true',help="List Artists")
         parser.add_argument("--list-tags",action='store_true',help="List Tags")
+        parser.add_argument("-f",action='store_true',help="Fuzzy search")
         
         parsed=parser.parse_args(text_args)
         search=" ".join(parsed.search)
         page=parsed.p or 1
         pagesize = int(parsed.pagesize)
+        fuzzy_search = bool(parsed.f)
         
         artist_param=str(parsed.a)
         tags_param=[t.strip().lower() for t in str(parsed.t).split(",") if t]
         
         # list_artists = bool(parsed.list_artists)
         list_tags = bool(parsed.list_tags)
+        
+        if artist_param or tags_param:
+            fuzzy_search = True
         
     except Exception as e:
         await gdmusicsearch.finish(f"错误: {e}")
@@ -139,18 +153,34 @@ async def _(bot:Bot,event:Event,args: Message = CommandArg()):
         source_pool = {k:v for k,v in source_pool.items() if k in by_tags}
         reply.addLine(f"按标签过滤: {', '.join([t.name for t in selected_tags])}")
         
-    matched = [s for s in source_pool.values() if s.name.lower().__contains__(search.lower().strip())]
+    if fuzzy_search:
+        matched = [s for s in source_pool.values() if s.name.lower().__contains__(search.lower().strip())]
+    else:
+        matched = [s for s in source_pool.values() if s.name.lower().strip()==search.lower().strip()]
     
     selected,maxpages,page = select_page(matched,len(matched),pagesize,page)
     
     if not selected:
         reply.addLine("没有找到结果.")
+        if not fuzzy_search:
+            reply.addLine("-f 参数以模糊搜索(子串匹配).")
+            reply.addLine("-a 参数搜索作者, -t参数搜索标签.")
         await reply.finish(gdmusicsearch)
     elif len(selected)==1:
         format_song(selected[0],reply,song_link_func)
         await reply.finish(gdmusicsearch)
     else:
+        cmd=event.get_plaintext()
+        cmd_no_page=PATTERN_PAGE_ARG.sub("",cmd).strip()
+        def get_page_cmd(page:int):
+            return f"{cmd_no_page} -p {page}"
+        
         reply.addLine(f"{len(matched)} Found ({page}/{maxpages})")
+        if reply.supportsButton():
+            add_page_buttons(page,reply,1,maxpages,get_page_cmd)
+        else:
+            reply.addLine("-p 页数 以翻页.")
+        
         for song in selected:
             reply.addLine("")
             reply.addButton(KBButton(text=f"({song.id})",command=song_search_func(song.id)))
@@ -166,3 +196,9 @@ def format_song(song:Song,reply:TextImageMessage,link_func:Callable[[int],str]|N
         if link_func:
             reply.addLine("")
             reply.addButton(KBButton(text=f"Play",command=link_func(song.id)))
+            
+from .gdhelp import GD_HELP
+
+@GD_HELP.addHelpFunc
+def get_help():
+    return ["gdmusicsearch [参数] [曲名] 从GD音乐库中搜索曲目"]
