@@ -45,6 +45,6 @@ async def get_musiclibrary_data_raw():
     req,err = await get_url(ENDPOINT_MUSICLIB_DATA,"Fetching Music Library")
     if req:
         logger.info(f"Got Music Library")
-        return req.content,None
+        return req.text,None
     else:
         return None,err

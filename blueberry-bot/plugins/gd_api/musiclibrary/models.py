@@ -1,0 +1,124 @@
+from typing import Any, Callable, override
+
+from nonebot import logger
+from ..models import BaseAdaptingModel
+from .utils import safeConversion,map_list_to_dict
+
+class GDListAdaptingModel(BaseAdaptingModel):
+    
+    def load_list(self,data:list[str]):
+        self.load_dict(map_list_to_dict(self.__class__.gd_defs(),data))
+        return self
+    
+    @classmethod
+    def gd_defs(cls) -> list[tuple[str,Callable]]:
+        return []
+
+class Artist(GDListAdaptingModel):
+    artistID:int=-1
+    name:str=""
+    website:str=""
+    youtubeChannel:str=""
+    
+    @classmethod
+    def gd_defs(cls) -> list[tuple[str,Callable]]:
+        return [
+            ('artistID',int),
+            ('name',str),
+            ('website',str),
+            ('youtubeChannel',str)
+        ]
+
+class Song(GDListAdaptingModel):
+    id:int=-1
+    name:str=""
+    artistID:int=-1
+    filesize:int=-1
+    duration:int=-1
+    tags:str=""
+    musicPlatform:int=-1
+    extraArtists:str=""
+    externalLink:str=""
+    newButton:bool=False
+    priorityOrder:int=-1
+    songNumber:int=-1
+    
+    @classmethod
+    def gd_defs(cls) -> list[tuple[str,Callable]]:
+        return [
+            ('id',int),
+            ('name',str),
+            ('artistID',int),
+            ('filesize',int),
+            ('duration',int),
+            ('tags',str),
+            ('musicPlatform',int),
+            ('extraArtists',str),
+            ('externalLink',str),
+            ('newButton',bool),
+            ('priorityOrder',int),
+            ('songNumber',int)
+        ]
+    
+class Tag(GDListAdaptingModel):
+    id:int=-1
+    name:str=""
+    
+    @classmethod
+    def gd_defs(cls) -> list[tuple[str,Callable]]:
+        return [
+            ('id',int),
+            ('name',str)
+        ]
+    
+class MusicLibrary(BaseAdaptingModel):
+    version:int=-1
+    artists:list[Artist]
+    songs:list[Song]
+    tags:list[Tag]
+    
+    def __init__(self) -> None:
+        self.artists=[]
+        self.songs=[]
+        self.tags=[]
+        
+    def load_gd(self,raw_data:str):
+        spl=raw_data.split("|")
+        if len(spl)<4:
+            logger.error("Error parsing music library: lower than 4 splits")
+            return
+        self.version=safeConversion(spl[0],int,-1)
+        
+        artists_raw = spl[1].split(';')
+        self.artists=[Artist().load_list(e.split(',')) for e in artists_raw if e]
+            
+        songs_raw = spl[2].split(';')
+        self.songs=[Song().load_list(e.split(',')) for e in songs_raw if e]
+            
+        tags_raw = spl[3].split(';')
+        self.tags=[Tag().load_list(e.split(',')) for e in tags_raw if e]
+        
+        return self
+    
+    @override
+    def to_dict(self) -> dict[str,Any]:
+        data:dict[str,Any]={}
+        data['version']=self.version
+        data['artists']=[i.to_dict() for i in self.artists]
+        data['songs']=[i.to_dict() for i in self.songs]
+        data['tags']=[i.to_dict() for i in self.tags]
+        return data
+    
+    @override
+    def adapt_variable(self,key:str,value:Any):
+        adapt_dicts:dict[str,type[BaseAdaptingModel]]={
+            'artists':Artist,
+            'songs':Song,
+            'tags':Tag
+        }
+        if key in adapt_dicts.keys() and isinstance(value,list):
+            value2=[adapt_dicts[key]().from_dict(i) for i in value]
+            self.__dict__[key]=value2
+            return
+        if key == 'version':
+            self.version=safeConversion(value,int,-1)
