@@ -52,6 +52,8 @@ class BaseTextImageMessage(Generic[_T]):
         return False
     
     def addButton(self,button:KBButton):
+        if not self.supportsButton():
+            self.addText(button.text)
         return self
             
     async def send(self,matcher:type[Matcher]|Matcher,**kwargs):

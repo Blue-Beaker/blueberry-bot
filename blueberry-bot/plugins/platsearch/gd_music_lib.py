@@ -1,5 +1,6 @@
 import asyncio
 import os
+from typing import Callable
 from nonebot import logger, on_command,get_driver
 from nonebot.adapters import Message
 from nonebot.params import CommandArg
@@ -19,6 +20,7 @@ from apscheduler.triggers.cron import CronTrigger
 require("bbot_api")
 from ..bbot_api.argparse import ArgParser
 from ..bbot_api.message_compat import TextImageMessage
+from ..bbot_api.message_compat.buttons import KBButton
 from ..bbot_api import safeConversion
 require("gd_api")
 from ..gd_api.musiclibrary import MUSIC_LIB_STORAGE
@@ -78,6 +80,12 @@ async def _(bot:Bot,event:Event,args: Message = CommandArg()):
     #     reply.addLine("All Artists: ")
     #     reply.append(", ".join([a.name for a in MUSIC_LIB_STORAGE.library.artists.values()]))
     #     await reply.finish(gdmusicsearch)
+    
+    def song_search_func(song_id:int):
+        return f"{event.get_message().extract_plain_text().split(" ")[0]} {song_id}"
+    
+    def song_link_func(song_id:int):
+        return f"-gdmusic -d {song_id}"
         
     if list_tags:
         reply.addLine("所有标签: ")
@@ -90,14 +98,8 @@ async def _(bot:Bot,event:Event,args: Message = CommandArg()):
     if music_id:
         song=MUSIC_LIB_STORAGE.library.songs.get(int(search))
         
-    def format_song(song:Song):
-        reply.addLine(f"{song.name} by {song.get_artist_reference(MUSIC_LIB_STORAGE.library)} ({song.id})")
-        reply.addLine(f"Size: {song.filesize/(1024*1024):.2f}MiB, Duration: {song.duration}s")
-        reply.addLine(f"Tags: {','.join([str(s) for s in song.get_tag_references(MUSIC_LIB_STORAGE.library)])}")
-        
-        
     if song:
-        format_song(song)
+        format_song(song,reply,song_link_func)
         await reply.finish(gdmusicsearch)
         
     source_pool:dict[int,Song] = MUSIC_LIB_STORAGE.library.songs
@@ -145,12 +147,22 @@ async def _(bot:Bot,event:Event,args: Message = CommandArg()):
         reply.addLine("没有找到结果.")
         await reply.finish(gdmusicsearch)
     elif len(selected)==1:
-        format_song(selected[0])
+        format_song(selected[0],reply,song_link_func)
         await reply.finish(gdmusicsearch)
     else:
         reply.addLine(f"{len(matched)} Found ({page}/{maxpages})")
         for song in selected:
-            reply.addLine(f"({song.id}) {song.name} by {song.get_artist_reference(MUSIC_LIB_STORAGE.library)}")
+            reply.addLine("")
+            reply.addButton(KBButton(text=f"({song.id})",command=song_search_func(song.id)))
+            reply.addText(f" {song.name} by {song.get_artist_reference(MUSIC_LIB_STORAGE.library)}")
             
         await reply.finish(gdmusicsearch)
-            
+
+def format_song(song:Song,reply:TextImageMessage,link_func:Callable[[int],str]|None=None):
+        reply.addLine(f"{song.name} by {song.get_artist_reference(MUSIC_LIB_STORAGE.library)} ({song.id})")
+        reply.addLine(f"Size: {song.filesize/(1024*1024):.2f}MiB, Duration: {song.duration}s")
+        reply.addLine(f"Tags: {','.join([str(s) for s in song.get_tag_references(MUSIC_LIB_STORAGE.library)])}")
+        
+        if link_func:
+            reply.addLine("")
+            reply.addButton(KBButton(text=f"Play",command=link_func(song.id)))
