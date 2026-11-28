@@ -32,6 +32,9 @@ class Artist(GDListAdaptingModel):
             ('website',str),
             ('youtubeChannel',str)
         ]
+        
+    def __str__(self) -> str:
+        return self.name
 
 class Song(GDListAdaptingModel):
     id:int=-1
@@ -39,13 +42,18 @@ class Song(GDListAdaptingModel):
     artistID:int=-1
     filesize:int=-1
     duration:int=-1
-    tags:list[int]=[]
+    tags:list[int]
     musicPlatform:int=-1
-    extraArtists:str=""
+    extraArtists:list[int]
     externalLink:str=""
     newButton:bool=False
     priorityOrder:int=-1
     songNumber:int=-1
+    
+    def __init__(self) -> None:
+        super().__init__()
+        self.tags=[]
+        self.extraArtists=[]
     
     @classmethod
     def gd_defs(cls) -> list[tuple[str,Callable]]:
@@ -55,9 +63,9 @@ class Song(GDListAdaptingModel):
             ('artistID',int),
             ('filesize',int),
             ('duration',int),
-            ('tags',Song.split_tag_ids),
+            ('tags',Song.split_id_list),
             ('musicPlatform',int),
-            ('extraArtists',Song.split_artists),
+            ('extraArtists',Song.split_id_list),
             ('externalLink',str),
             ('newButton',bool),
             ('priorityOrder',int),
@@ -65,16 +73,37 @@ class Song(GDListAdaptingModel):
         ]
         
     @staticmethod
-    def split_tag_ids(tags_str:str):
+    def split_id_list(tags_str:str):
         ids:list[int]=[]
         for i in tags_str.strip('.').split('.'):
             tag_id = safeConversion(i,int)
             if tag_id is not None:
                 ids.append(tag_id)
         return ids
-    @staticmethod
-    def split_artists(artists:str):
-        return [a for a in artists.split('.') if a]
+    
+    @property
+    def all_artists(self):
+        all_artists:list[int]=[]
+        all_artists.append(self.artistID)
+        all_artists.extend(self.extraArtists)
+        return all_artists
+    
+    def get_artist_reference(self,library:"MusicLibrary"):
+        return library.artists.get(self.artistID)
+    
+    def get_artist_references(self,library:"MusicLibrary"):
+        artist_or_none:list[Artist|None]=[]
+        artist_or_none.append(library.artists.get(self.artistID))
+        artist_or_none.extend([library.artists.get(a) for a in self.extraArtists])
+        
+        return [a for a in artist_or_none if a]
+    
+    def get_tag_references(self,library:"MusicLibrary"):
+        tag_or_none:list[Tag|None]=[]
+        tag_or_none.extend([library.tags.get(t) for t in self.tags])
+        
+        return [t for t in tag_or_none if t]
+        
     
 class Tag(GDListAdaptingModel):
     id:int=-1
@@ -86,6 +115,9 @@ class Tag(GDListAdaptingModel):
             ('id',int),
             ('name',str)
         ]
+        
+    def __str__(self) -> str:
+        return self.name
     
 class MusicLibrary(BaseAdaptingModel):
     version:int=-1

@@ -58,6 +58,7 @@ class MusicLibraryStorage:
         if data:
             decoded = decode_musiclib(data)
             self.load_gd(decoded)
+        self.update_cached_mappings()
             
     @property
     def should_update(self):
@@ -77,9 +78,28 @@ class MusicLibraryStorage:
         except Exception as e:
             logger.error(f"Error loading music library cache: {e}")
             
+        self.update_cached_mappings()
+            
     def save(self):
         with open(self.cache_path,"wb") as f:
             compressed=gzip.compress(json.dumps(self.library.to_dict()).encode())
             f.write(compressed)
+        
+    # Temporary mappings for search
+    artist_to_songs:dict[int,set[int]]={}
+    tag_to_songs:dict[int,set[int]]={}
+    
+    def update_cached_mappings(self):
+        def add_to_mapping(mapping:dict[int,set[int]],key:int,value:int):
+            if key not in mapping:
+                mapping[key]=set()
+            mapping[key].add(value)
+        
+        for song in self.library.songs.values():
+            for a in song.all_artists:
+                add_to_mapping(self.artist_to_songs,a,song.id)
+            for t in song.tags:
+                add_to_mapping(self.tag_to_songs,t,song.id)
+    
         
 MUSIC_LIB_STORAGE = MusicLibraryStorage(CACHE_BASE_PATH/"music_library.json.gz")
