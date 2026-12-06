@@ -62,6 +62,7 @@ class MusicLibraryStorage:
             decoded = decode_musiclib(data)
             self.load_gd(decoded)
         self.update_cached_mappings()
+        self.save()
             
     @property
     def should_update(self):
