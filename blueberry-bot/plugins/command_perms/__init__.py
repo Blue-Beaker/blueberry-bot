@@ -4,7 +4,7 @@ from nonebot import logger, on_command,get_loaded_plugins,require,get_driver, ge
 from nonebot.message import run_preprocessor
 from nonebot.adapters import Bot,Event,Message
 from nonebot.params import CommandArg
-from nonebot.permission import SUPERUSER
+from nonebot.permission import SUPERUSER,SuperUser
 from nonebot.rule import CommandRule
 from nonebot.matcher import Matcher
 from nonebot.exception import IgnoredException,MatcherException
@@ -161,6 +161,9 @@ MANAGER = CommandPermManager("config/command_perms.json")
 
 @run_preprocessor
 async def _(bot:Bot, event: Event, matcher: Matcher):
+    for checker in matcher.permission.checkers:
+        if isinstance(checker.call,SuperUser) and await checker.call.__call__(bot,event):
+            return
     is_superuser = await SUPERUSER(bot,event)
     
     bypass = is_superuser and cfg.superuser_bypass_cmd
