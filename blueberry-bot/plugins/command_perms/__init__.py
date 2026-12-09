@@ -160,8 +160,9 @@ async def _(bot:Bot, event: Event, matcher: Matcher):
     checked = MANAGER.check_permission(matcher,bot,event)
     # logger.info(f"{matcher} {checked}")
     if checked != PermAction.ALLOW:
+        msg="此会话未启用此命令" if not is_superuser else "此会话未启用此命令, 已使用SUPERUSER绕过"
         if checked == PermAction.DENY:
-            await matcher.send("此会话未启用此命令")
+            await matcher.send(msg)
             
         if is_superuser:
             return
