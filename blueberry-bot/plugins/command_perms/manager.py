@@ -11,7 +11,7 @@ from .utils import format_matcher_references,get_matcher_references,get_all_matc
 
 require("bbot_api")
 from ..bbot_api.group_config.permgroup_manager import get_permgroup_manager
-from ..bbot_api import getid
+from ..bbot_api import get_session_keys
 
 class CommandMatcher(MatcherReference):
     def is_applicable(self,matcher:MatcherReference|Type[Matcher]|Matcher):
@@ -29,6 +29,7 @@ class PermAction(Enum):
     IGNORE=3
 
 class CommandPermEntry:
+    # group 可以是 群组ID、私聊ID、权限组名、"private"（所有私聊）或 "*"（所有会话）
     group:str="*"
     commands:list[CommandMatcher]
     action:PermAction=PermAction.ALLOW
@@ -43,15 +44,22 @@ class CommandPermEntry:
             if c.is_applicable(matcher):
                 return True
         return False
-    # Check permission
-    def check_group(self,bot:Bot,event:Event):
-        group_id = getid(event)
-        permgroups = get_permgroup_manager().get_group_permgroups(group_id)
-        
+    # 匹配当前会话，返回匹配特异性（越大越优先），不匹配返回 None。
+    # 私聊场景下私聊ID 匹配(2)优先于 private 关键字匹配(1)，"*"(0)最低
+    def match_group(self,bot:Bot,event:Event,keys:list[str]|None=None)->int|None:
+        if keys is None:
+            keys = get_session_keys(event)
         group=self.group
-        if (group == group_id) or (group in permgroups) or (group == "*"):
-            return True
-        return False
+        if group == "*":
+            return 0
+        pg_mgr=get_permgroup_manager()
+        for i,key in enumerate(keys):
+            if group == key or group in pg_mgr.get_group_permgroups(key):
+                return 2 if i == 0 else 1
+        return None
+    # Check permission
+    def check_group(self,bot:Bot,event:Event,keys:list[str]|None=None):
+        return self.match_group(bot,event,keys) is not None
     def get_action(self):
         return self.action
     
@@ -136,13 +144,21 @@ class CommandPermManager:
         return result
         
     def check_permission(self,matcher:Type[Matcher]|Matcher,bot:Bot,event:Event):
+        # priority 相同时按匹配特异性取最高者：私聊ID 匹配高于 private 关键字匹配
+        keys = get_session_keys(event)
+        best:tuple[int,int]|None=None
+        action=PermAction.ALLOW
         for e in self.entries:
-            if not e.check_group(bot,event):
+            spec=e.match_group(bot,event,keys)
+            if spec is None:
                 continue
             if not e.check_command(matcher):
                 continue
-            return e.action
-        return PermAction.ALLOW
+            rank=(e.priority,spec)
+            if best is None or rank>best:
+                best=rank
+                action=e.get_action()
+        return action
     
     def to_dict(self):
         data:dict[str,Any]={}

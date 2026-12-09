@@ -75,6 +75,20 @@ def getid(event: Event) -> str:
     resolved = manager.resolve_group_id(raw_id) or manager.resolve_user_id(raw_id)
     return resolved
 
+# 私聊会话关键字，匹配所有私聊
+PRIVATE_SESSION_KEY = "private"
+
+def get_session_keys(event: Event) -> list[str]:
+    """按匹配优先级返回会话键（优先级从高到低）。
+
+    群组事件返回 [群组ID]；
+    私聊事件返回 [私聊ID, PRIVATE_SESSION_KEY]，
+    即私聊ID 匹配优先于 private 关键字匹配。
+    """
+    if is_group_event(event):
+        return [get_group_id(event)]
+    return [getid(event), PRIVATE_SESSION_KEY]
+
 def is_group_event(event):
     """判断事件是否为群组/频道/服务器事件。"""
     if isinstance(event,DCMessageEvent):

@@ -18,7 +18,7 @@ from .emoji_def import UNICODE_EMOJIS,QQ_EMOJIS
 plugin_config=get_plugin_config(Config)
 
 import re
-from .id_resolve import infer_id_prefix,get_raw_id,get_raw_user_id,get_group_id,get_profile_link_manager,is_group_event,get_raw_group_id,getid,get_user_id
+from .id_resolve import infer_id_prefix,get_raw_id,get_raw_user_id,get_group_id,get_profile_link_manager,is_group_event,get_raw_group_id,getid,get_user_id,get_session_keys,PRIVATE_SESSION_KEY
 
 from . import getid_cmd
 

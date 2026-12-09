@@ -72,6 +72,7 @@ async def _(bot:Bot,event:Event,msg:Message=CommandArg()):
             "cmd-perms get <command>",
             "在规则链中加入/删除规则:",
             "cmd-perms add <group> <commands> <action> [priority]",
+            "group 可为 群组ID、私聊ID、权限组名、private（所有私聊）或 *（所有会话），私聊ID 优先于 private",
             "删除所选位置的规则:",
             "cmd-perms remove <index>"
         ])

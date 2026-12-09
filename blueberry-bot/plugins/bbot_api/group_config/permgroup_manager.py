@@ -2,6 +2,10 @@
 
 独立于 GroupConfig，所有 GroupConfig 实例共用同一套 permgroup 映射。
 映射关系存储在单独的配置文件中。
+
+映射的键为群组ID 或私聊会话键：私聊会话键既可以是具体私聊ID，
+也可以是 PRIVATE_SESSION_KEY（"private"，匹配所有私聊）。
+查询一个会话的权限组时，私聊ID 匹配优先于 private 关键字匹配。
 """
 
 import json
@@ -10,6 +14,9 @@ from pathlib import Path
 from typing import Any
 
 from nonebot import logger
+from nonebot.adapters import Event
+
+from ..id_resolve import PRIVATE_SESSION_KEY, get_session_keys
 
 # 默认配置文件路径
 PERMGROUP_MAP_PATH = Path("config/permgroup_map.json")
@@ -18,7 +25,7 @@ PERMGROUP_MAP_PATH = Path("config/permgroup_map.json")
 class PermGroupManager:
     """权限组映射管理器。
     
-    管理 permgroup_name -> [group_id, ...] 的映射，
+    管理 permgroup_name -> [group_id, ...] 的映射（键也可以是私聊ID 或 "private"），
     并维护 group -> [permgroup_name, ...] 的反向缓存。
     所有 GroupConfig 实例共享此管理器。
     """
@@ -46,10 +53,30 @@ class PermGroupManager:
         return cache
     
     def get_group_permgroups(self, group: str) -> list[str]:
-        """获取群组附加的所有权限组名称。"""
+        """获取指定会话键附加的所有权限组名称。
+
+        group 可以是群组ID、私聊ID 或 PRIVATE_SESSION_KEY（所有私聊）。
+        """
         if self._group_permgroup_cache is None:
             self._group_permgroup_cache = self._build_cache()
         return list(self._group_permgroup_cache.get(group, []))
+    
+    def get_permgroups_for_keys(self, keys: list[str]) -> list[str]:
+        """按 keys 的顺序合并权限组名称，先出现的键优先，结果去重。
+        
+        私聊场景下 keys 为 [私聊ID, "private"]，因此私聊ID 绑定的权限组
+        排在 private 关键字绑定的权限组之前。
+        """
+        result: list[str] = []
+        for key in keys:
+            for pg_name in self.get_group_permgroups(key):
+                if pg_name not in result:
+                    result.append(pg_name)
+        return result
+    
+    def get_session_permgroups(self, event: Event) -> list[str]:
+        """获取事件所在会话（群组/私聊）附加的所有权限组，私聊ID 优先于 private 关键字。"""
+        return self.get_permgroups_for_keys(get_session_keys(event))
     
     def _invalidate_cache(self) -> None:
         self._group_permgroup_cache = None
@@ -57,7 +84,7 @@ class PermGroupManager:
     # ── 映射操作 ─────────────────────────────────────────
     
     def bind(self, group: str, permgroup_name: str) -> None:
-        """将权限组附加到群组。"""
+        """将权限组附加到群组/私聊会话键。"""
         if permgroup_name not in self.permgroup_groups_map:
             self.permgroup_groups_map[permgroup_name] = []
         if group not in self.permgroup_groups_map[permgroup_name]:
@@ -65,9 +92,9 @@ class PermGroupManager:
         self._invalidate_cache()
     
     def unbind(self, group: str, permgroup_name: str | None = None) -> list[str]:
-        """解除群组的权限组附加。
+        """解除群组/私聊会话键的权限组附加。
         
-        permgroup_name=None 时解除该群组所有绑定。
+        permgroup_name=None 时解除该键所有绑定。
         返回实际解除了的权限组名称列表。
         """
         removed: list[str] = []
