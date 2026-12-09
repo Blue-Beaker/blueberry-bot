@@ -1,5 +1,5 @@
 from enum import Enum
-from nonebot import logger, on_command,get_loaded_plugins,require,get_driver
+from nonebot import logger, on_command,get_loaded_plugins,require,get_driver, get_plugin_config
 from nonebot.message import run_preprocessor
 from nonebot.adapters import Bot,Event,Message
 from nonebot.params import CommandArg
@@ -9,6 +9,7 @@ from nonebot.matcher import Matcher
 from nonebot.exception import IgnoredException,MatcherException
 from .utils import format_matcher_references,is_permission_manageable,get_all_matchers,get_matcher_references,MatcherReference
 from .manager import CommandPermManager,CommandPermEntry,PermAction
+from .config import Config
 
 require("bbot_api")
 from ..bbot_api.argparse import ArgParser
@@ -25,6 +26,8 @@ async def _():
 @driver.on_shutdown
 async def _():
     MANAGER.save()
+    
+cfg = get_plugin_config(Config)
 
 list_commands = on_command("cmd-list",permission=SUPERUSER)
 @list_commands.handle()
@@ -157,14 +160,16 @@ MANAGER = CommandPermManager("config/command_perms.json")
 async def _(bot:Bot, event: Event, matcher: Matcher):
     is_superuser = await SUPERUSER(bot,event)
     
+    bypass = is_superuser and cfg.superuser_bypass_cmd
+    
     checked = MANAGER.check_permission(matcher,bot,event)
     # logger.info(f"{matcher} {checked}")
     if checked != PermAction.ALLOW:
-        msg="此会话未启用此命令" if not is_superuser else "此会话未启用此命令, 已使用SUPERUSER绕过"
+        msg="此会话未启用此命令" if not bypass else "此会话未启用此命令, 已使用SUPERUSER绕过"
         if checked == PermAction.DENY:
             await matcher.send(msg)
             
-        if is_superuser:
+        if bypass:
             return
         raise IgnoredException(f"No permission: {bot} {event} {matcher}")
     
