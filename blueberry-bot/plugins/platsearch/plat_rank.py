@@ -97,7 +97,8 @@ def formatPRPlayer(p:PlatRankPlayer,compact:bool=False,exclude_base_info:bool=Fa
         return firstline
     
     
-from .gdhelp import GD_HELP
+from .gdhelp import GD_HELP,PLAT_HELP
 @GD_HELP.addHelpFunc
+@PLAT_HELP.addHelpFunc
 def getHelp():
     return ["platrank 查询Platformer Rank数据"]

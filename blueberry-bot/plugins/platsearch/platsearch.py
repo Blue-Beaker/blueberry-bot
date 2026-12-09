@@ -624,31 +624,16 @@ def level_in_three_sheets(search:str):
             result.append(level)
     return result
 
+from .gdhelp import GD_HELP,PLAT_HELP
 
-plathelp = on_command("plathelp")
-@plathelp.handle()
-async def _(bot:Bot,event:Event):
-    help_lines=[
+@GD_HELP.addHelpFunc
+@PLAT_HELP.addHelpFunc
+def _(bot:Bot,event:Event):
+    return [
         "plathelp 显示Plat搜索功能相关帮助",
         "platsearch 在Difficulty Chart中搜索Plat关卡",
         "platsheet 在NLW/IDS/HDS中搜索Plat关卡",
-        "platweight <关卡1>,<关卡2>... 计算Plat关卡的Weight之和",
+        "platweight 根据提供关卡/list计算Plat Top10",
+        "platskill 根据提供关卡/list计算Plat Skillset分布",
         "platrandom [-t Tier] [-s Tags] 随机抽取Plat关卡",
-        "加入 -f 以模糊匹配, -p<页数> 以翻页",
-        "由于搜索参数限制, 关名有-请用_代替",
     ]
-    await plathelp.finish("\n".join(help_lines))
-    return
-
-from .gdhelp import GD_HELP
-@GD_HELP.addHelpFunc
-def get_help(bot:Bot,event:Event):
-    help_lines=[
-            "plathelp 显示Plat搜索功能相关帮助",
-            "platsearch 在Difficulty Chart中搜索Plat关卡",
-            "platsheet 在NLW/IDS/HDS中搜索Plat关卡",
-            "platweight 根据提供关卡/list计算Plat Top10",
-            "platskill 根据提供关卡/list计算Plat Skillset分布",
-            "platrandom 随机抽取Plat关卡"
-            ]
-    return help_lines

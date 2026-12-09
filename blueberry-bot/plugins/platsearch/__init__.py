@@ -33,7 +33,7 @@ from . import gd_extras,gduser,platsearch,gdmusic,gdsearch,plat_rank,gd_music_li
 from nonebot import require
 require("bbot_help")
 from ..bbot_help import addHelpFunc,HelpRegistry
-from .gdhelp import GD_HELP
+from .gdhelp import GD_HELP,PLAT_HELP
 from .sheets_data import gddl_backup
 
 _KEEP_IMPORTS=[
@@ -48,7 +48,19 @@ gdhelp_cmd=on_command("gdhelp")
 @gdhelp_cmd.handle()
 async def _(bot:Bot, event:Event):
     await gdhelp_cmd.finish("\n".join(await GD_HELP.getAllHelp(bot,event)))
+    
+plathelp = on_command("plathelp")
+@plathelp.handle()
+async def _(bot:Bot,event:Event):
+    help_lines=await PLAT_HELP.getAllHelp(bot,event)
+    help_lines.extend([
+        "加入 -f 以模糊匹配, -p<页数> 以翻页",
+        "由于搜索参数限制, 关名有-请用_代替",
+    ])
+    await plathelp.finish("\n".join(help_lines))
+    return
+
 @addHelpFunc
 def get_help():
-    return ["gdhelp 查看GD查询相关命令帮助"
-            "plathelp 查看Platformer搜索相关命令帮助"]
+    return ["gdhelp 查看GD综合查询命令帮助",
+            "plathelp 查看GD Plat专用命令帮助"]

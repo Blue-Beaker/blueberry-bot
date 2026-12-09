@@ -116,7 +116,8 @@ from ..bbot_help import addHelpFunc
 @addHelpFunc
 def get_help(bot:Bot,event:Event)->str:
     help_lines=[
-        "guess <start|giveup> 开始/放弃猜图 (题库为蔚蓝草莓酱)",
+        "guess 猜一张蔚蓝草莓酱地图(实体数量线索)",
+        "guess <start|giveup> 开始/放弃猜图",
         "guess <图名> 进行猜图"
     ]
     return "\n".join(help_lines)
