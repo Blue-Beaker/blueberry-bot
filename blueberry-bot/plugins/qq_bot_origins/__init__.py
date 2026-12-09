@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from typing import Any
 
 from nonebot import get_bots, get_driver, get_plugin_config, logger, on_command, require
 from nonebot.adapters import Bot, Event, Message
@@ -102,7 +103,7 @@ GROUP_INFO_RETRY_SECONDS = 10 * 60
 
 # (bot_id, raw_group_id) -> 上次尝试获取群信息的时间
 _group_info_attempts: dict[tuple[str, str], float] = {}
-_group_info_tasks: set[asyncio.Task[None]] = set()
+_group_info_tasks: set[asyncio.Task[Any]] = set()
 
 
 def _schedule_group_info(
