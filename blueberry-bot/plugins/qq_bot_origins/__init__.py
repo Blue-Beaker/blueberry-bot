@@ -7,6 +7,8 @@
   QQ C2C / 群消息中出现的 ``qquser_*`` 与 ``qqgroup_*`` ID 的来源 bot 账号
   （``bot.self_id``，即 AppID）；
 - 记录用户时一并记录 ``author.username`` 昵称；
+- 群名称未记录时，在 bot 进群或群内首次指令/@ 时调用接口获取
+  群名称、简介、人数和加入时间；
 - 事件记录只标记 dirty，由 APScheduler 每 10 秒自动落盘，关闭时补一次；
 - 提供 SUPERUSER 指令 ``qqorigin`` 用于查看来源、统计与历史回填。
 
@@ -17,10 +19,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
+
 from nonebot import get_bots, get_driver, get_plugin_config, logger, on_command, require
 from nonebot.adapters import Bot, Event, Message
 from nonebot.adapters.qq import (
     Bot as QQBot,
+    GroupAddRobotEvent as QQGroupAddRobotEvent,
     GroupMessageCreateEvent as QQGroupMessageCreateEvent,
     MessageEvent as QQMessageEvent,
 )
@@ -39,6 +45,7 @@ from ..bbot_help import SUPERUSER_HELP_REGISTRY
 
 from . import backfill as backfill_module
 from .config import Config
+from .group_info import fetch_and_record_group_info
 from .store import QQBotOriginStore, get_origin_store, set_origin_store
 
 plugin_config = get_plugin_config(Config)
@@ -90,6 +97,38 @@ scheduler.add_job(
 )
 
 
+# 群信息获取失败后的重试冷却（秒）
+GROUP_INFO_RETRY_SECONDS = 10 * 60
+
+# (bot_id, raw_group_id) -> 上次尝试获取群信息的时间
+_group_info_attempts: dict[tuple[str, str], float] = {}
+_group_info_tasks: set[asyncio.Task[None]] = set()
+
+
+def _schedule_group_info(
+    bot: QQBot,
+    store: QQBotOriginStore,
+    raw_group_id: str,
+    group_openid: str,
+    joined_at_hint: str | None = None,
+) -> None:
+    """群名称未记录时，异步获取群信息（带失败冷却）。"""
+    if not store.needs_group_info(raw_group_id, bot.self_id):
+        return
+    attempt_key = (bot.self_id, raw_group_id)
+    now = time.monotonic()
+    if now - _group_info_attempts.get(attempt_key, 0.0) < GROUP_INFO_RETRY_SECONDS:
+        return
+    _group_info_attempts[attempt_key] = now
+    task = asyncio.create_task(
+        fetch_and_record_group_info(
+            bot, store, raw_group_id, group_openid, joined_at_hint
+        )
+    )
+    _group_info_tasks.add(task)
+    task.add_done_callback(_group_info_tasks.discard)
+
+
 # ═══════════════════════════════════════════════════
 #  事件记录
 # ═══════════════════════════════════════════════════
@@ -120,20 +159,38 @@ def _get_author_nickname(event: QQMessageEvent) -> str | None:
 
 @event_preprocessor
 async def _record_qq_bot_origin(bot: Bot, event: Event) -> None:
-    """仅在消息指向本 bot 时记录 QQ ID 来源与用户昵称。"""
-    if not isinstance(bot, QQBot) or not isinstance(event, QQMessageEvent):
+    """记录指向本 bot 的 QQ ID 来源、用户昵称与群信息。"""
+    if not isinstance(bot, QQBot):
+        return
+    store = get_origin_store()
+
+    # bot 进群：记录群来源，并拉取群信息（joined_at 用事件时间兜底）
+    if isinstance(event, QQGroupAddRobotEvent):
+        raw_group_id = "qqgroup_" + event.group_openid
+        store.record_group(raw_group_id, bot.self_id)
+        _schedule_group_info(
+            bot,
+            store,
+            raw_group_id,
+            event.group_openid,
+            event.timestamp.isoformat(),
+        )
+        return
+
+    if not isinstance(event, QQMessageEvent):
         return
     if not _should_record(event):
         return
     try:
-        store = get_origin_store()
         user_id = get_raw_user_id(event)
         store.record_user(user_id, bot.self_id)
         nickname = _get_author_nickname(event)
         if nickname:
-            store.record_nickname(user_id, nickname)
+            store.record_nickname(user_id, bot.self_id, nickname)
         if isinstance(event, QQGroupMessageCreateEvent):
-            store.record_group(get_raw_id(event), bot.self_id)
+            raw_group_id = get_raw_id(event)
+            store.record_group(raw_group_id, bot.self_id)
+            _schedule_group_info(bot, store, raw_group_id, event.group_openid)
     except Exception as e:  # 记录失败不应影响正常事件处理
         logger.warning(f"记录 QQ ID 来源失败: {e}")
 
@@ -169,10 +226,10 @@ qqorigin_cmd = on_command("qqorigin", permission=SUPERUSER, priority=1)
 
 _USAGE = (
     "用法:\n"
-    "qqorigin                 - 查看当前会话 ID 的来源 bot / 昵称\n"
+    "qqorigin                 - 查看当前会话 ID 的来源 bot / 昵称 / 群信息\n"
     "qqorigin flush           - 立即保存记录\n"
     "qqorigin info            - 同上\n"
-    "qqorigin info <ID>       - 查询指定 ID 的来源 bot\n"
+    "qqorigin info <ID>       - 查询指定 ID 的来源 bot（用户昵称 / 群信息）\n"
     "qqorigin stats           - 按 bot 统计已记录的 ID 数量\n"
     "qqorigin backfill [bot]  - 扫描历史数据，把未记录的 QQ ID 归到指定 bot\n"
     "                           (省略 bot 时必须恰好连接一个 QQ bot)\n"
@@ -192,6 +249,22 @@ def _format_nickname(raw_id: str, store: QQBotOriginStore) -> str:
     return f"昵称: {nickname}" if nickname else "昵称: 未记录"
 
 
+def _format_group(raw_id: str, store: QQBotOriginStore) -> list[str]:
+    entry = store.get_group_entry(raw_id)
+    if not entry:
+        return ["群信息: 未记录"]
+    lines: list[str] = []
+    if entry.get("name"):
+        lines.append(f"群名: {entry['name']}")
+    if entry.get("description"):
+        lines.append(f"简介: {entry['description']}")
+    if entry.get("member_count") is not None:
+        lines.append(f"人数: {entry['member_count']}")
+    if entry.get("joined_at"):
+        lines.append(f"加入时间: {entry['joined_at']}")
+    return lines or ["群信息: 未记录"]
+
+
 async def _handle_current(event: Event, store: QQBotOriginStore) -> None:
     user_id = get_raw_user_id(event)
     lines = [
@@ -203,6 +276,8 @@ async def _handle_current(event: Event, store: QQBotOriginStore) -> None:
         group_id = get_raw_id(event)
         lines.append(f"群组 ID: {group_id}")
         lines.append(f"  {_format_origin(group_id, store)}")
+        for line in _format_group(group_id, store):
+            lines.append(f"  {line}")
     elif isinstance(event, QQMessageEvent):
         lines.append("会话类型: 私聊")
     else:
@@ -263,6 +338,9 @@ async def _(bot: Bot, event: Event, args: Message = CommandArg()) -> None:
             lines = [f"ID: {raw_id}", f"  {_format_origin(raw_id, store)}"]
             if raw_id.startswith("qquser_"):
                 lines.append(f"  {_format_nickname(raw_id, store)}")
+            elif raw_id.startswith("qqgroup_"):
+                for line in _format_group(raw_id, store):
+                    lines.append(f"  {line}")
             await qqorigin_cmd.finish("\n".join(lines))
         await _handle_current(event, store)
     elif action == "stats":
@@ -275,6 +353,7 @@ async def _(bot: Bot, event: Event, args: Message = CommandArg()) -> None:
                 f"  {bot_id}: users {counts['users']}, groups {counts['groups']}"
             )
         lines.append(f"昵称记录: {store.nickname_count}")
+        lines.append(f"群信息记录: {store.group_info_count}")
         await qqorigin_cmd.finish("\n".join(lines))
     elif action == "flush":
         store.save_if_dirty()
