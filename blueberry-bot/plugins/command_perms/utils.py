@@ -5,6 +5,9 @@ from typing import Type
 from nonebot.permission import SUPERUSER,Permission
 from nonebot.rule import CommandRule
 
+class CommandFormatException(ValueError):
+    pass
+
 class MatcherReference:
     plugin_id:str|None=None
     command:str=""
@@ -20,6 +23,8 @@ class MatcherReference:
     @classmethod
     def from_str(cls,line:str):
         spl=line.split(":",2)
+        if spl.__len__()<2:
+            raise CommandFormatException(f"MatcherReference command format error: {line}")
         return cls(spl[0],spl[1])
 
 def get_matcher_references(matcher:Type[Matcher]|Matcher) -> list[MatcherReference]:

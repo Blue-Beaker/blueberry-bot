@@ -1,4 +1,5 @@
 from enum import Enum
+import traceback
 from nonebot import logger, on_command,get_loaded_plugins,require,get_driver, get_plugin_config
 from nonebot.message import run_preprocessor
 from nonebot.adapters import Bot,Event,Message
@@ -7,7 +8,7 @@ from nonebot.permission import SUPERUSER
 from nonebot.rule import CommandRule
 from nonebot.matcher import Matcher
 from nonebot.exception import IgnoredException,MatcherException
-from .utils import format_matcher_references,is_permission_manageable,get_all_matchers,get_matcher_references,MatcherReference
+from .utils import format_matcher_references,is_permission_manageable,get_all_matchers,get_matcher_references,MatcherReference,CommandFormatException
 from .manager import CommandPermManager,CommandPermEntry,PermAction
 from .config import Config
 
@@ -107,10 +108,10 @@ async def _(bot:Bot,event:Event,msg:Message=CommandArg()):
                 if key==arg1:
                     mat=m
                     break
+                
+            rules = MANAGER.get_command_rules(mat or MatcherReference.from_str(arg1))
             
-            rules = MANAGER.get_command_rules(mat or MatcherReference(spl1[0],spl1[1]))
-            
-            references = get_matcher_references(mat) if mat else [MatcherReference(spl1[0],spl1[1])]
+            references = get_matcher_references(mat) if mat else [MatcherReference.from_str(arg1)]
             reply.append(f"命令 [{references}] 受如下规则影响:")
             await finish('\n'.join([f"{r.priority} {r.dump_rule()}" for r in rules]))
             return
@@ -143,6 +144,7 @@ async def _(bot:Bot,event:Event,msg:Message=CommandArg()):
     except Exception as e:
         if isinstance(e,MatcherException):
             raise e
+        logger.error(traceback.format_exc())
         await cmd_perms.send(f"错误: {e}")
     
 def format_rules(entry:CommandPermEntry|None):
